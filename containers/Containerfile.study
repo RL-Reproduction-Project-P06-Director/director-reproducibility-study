@@ -1,0 +1,44 @@
+# The published image: director-tf plus the code it gets by bind mount on a workstation, so
+# a machine with nothing but this image can run the study (a renku job, a rented container).
+# Built by ./build_study.sh from a staged context (the authors' package, study/, checks/).
+# Also adds tools for operating a job on such a machine: rclone to copy a run to a store, and
+# sshd, rsync, tmux and htop for platforms that reach the container over SSH (sshd is
+# installed, not started). No credentials: those arrive as environment variables at launch.
+ARG BASE=localhost/director-tf
+FROM ${BASE}
+ARG BASE
+ARG COMMIT=unknown
+ARG BUILD_DATE=unknown
+ARG RCLONE_VERSION=1.68.2
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      openssh-server rsync tmux htop unzip && \
+    apt-get clean && rm -rf /var/lib/apt/lists/* && \
+    mkdir -p /run/sshd && \
+    rm -f /etc/ssh/ssh_host_*
+# The openssh-server package generates host keys at install. In a public image
+# they would be the same, publicly known keys on every instance, so they are
+# removed here; a platform that starts sshd generates fresh ones (ssh-keygen -A).
+
+# rclone, pinned, checked against the published sums of that release.
+RUN cd /tmp && \
+    curl -fsSLO "https://downloads.rclone.org/v${RCLONE_VERSION}/rclone-v${RCLONE_VERSION}-linux-amd64.zip" && \
+    curl -fsSLO "https://downloads.rclone.org/v${RCLONE_VERSION}/SHA256SUMS" && \
+    grep "rclone-v${RCLONE_VERSION}-linux-amd64.zip" SHA256SUMS | sha256sum -c - && \
+    unzip -q "rclone-v${RCLONE_VERSION}-linux-amd64.zip" && \
+    install -m 755 "rclone-v${RCLONE_VERSION}-linux-amd64/rclone" /usr/local/bin/rclone && \
+    rm -rf /tmp/rclone-* /tmp/SHA256SUMS
+
+# The code, at the paths the job scripts and PYTHONPATH expect.
+COPY embodied /work/embodied
+COPY study /work/study
+COPY checks /work/checks
+RUN chmod +x /work/study/jobs/*.sh /work/checks/*.sh && \
+    printf 'commit=%s\nbuild_date=%s\nbase=%s\n' "${COMMIT}" "${BUILD_DATE}" "${BASE}" > /work/VERSION
+
+# Where jobs write, and the job scripts by name. A platform that persists another path
+# sets RUNS_ROOT at launch.
+ENV RUNS_ROOT=/workspace/runs \
+    PATH=/work/study/jobs:/work/checks:${PATH}
+WORKDIR /work
+CMD ["bash"]

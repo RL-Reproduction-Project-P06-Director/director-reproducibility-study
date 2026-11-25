@@ -1,0 +1,18 @@
+[project]
+name = "director-study"
+version = "0.1.0"
+description = "Reproducibility study of Director (Hafner et al. 2022): host-side analysis scripts"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "numpy>=2.0",
+    "pymupdf>=1.24",
+]
+
+[dependency-groups]
+analysis = [
+    "jupyterlab>=4.6.6",
+    "matplotlib>=3.11.2",
+    "pandas>=3.1.1",
+]
+dev = ["ruff>=0.5"]

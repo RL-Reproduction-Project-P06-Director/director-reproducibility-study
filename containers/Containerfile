@@ -1,0 +1,78 @@
+# The environment image director-tf: the authors' TensorFlow 2.9 environment for Director,
+# rebuilt from their Dockerfile (original-repo/embodied/Dockerfile) with the
+# packages pinned and hash-locked, and DeepMind Lab added. Build with
+# ./build.sh.
+#
+# The authors' repo is bind-mounted at run time (/work/embodied), the study
+# code beside it (/work/study); the image carries only dependencies.
+ARG TF_IMAGE=docker.io/tensorflow/tensorflow:2.9.0rc1-gpu@sha256:d7628e70a471f8cc74af5ff9bdb43d8b3f605e154c6863fb29aa4d3f9f9e869b
+
+# Base: upstream's image (TF 2.9.0-rc1, Python 3.8.10, numpy 1.22.3) by digest.
+# The NVIDIA apt sources have rotated keys and upstream removes them too.
+# Ubuntu 20.04 is EOL: apt is probed once here and switched to old-releases
+# if the archive no longer serves focal; later stages inherit the choice.
+FROM ${TF_IMAGE} AS tfbase
+ENV PIP_DISABLE_PIP_VERSION_CHECK=1 PYTHONUNBUFFERED=1 DEBIAN_FRONTEND=noninteractive
+RUN rm -f /etc/apt/sources.list.d/cuda.list /etc/apt/sources.list.d/nvidia-ml.list && \
+    (apt-get update || (sed -i 's|http://archive.ubuntu.com|http://old-releases.ubuntu.com|g; s|http://security.ubuntu.com|http://old-releases.ubuntu.com|g' /etc/apt/sources.list && apt-get update)) && \
+    rm -rf /var/lib/apt/lists/*
+
+# Stage 1: the DeepMind Lab wheel for the image's own Python and numpy.
+# Bazel runs only here; the stage is discarded except for the wheel.
+FROM tfbase AS labbuild
+ARG LAB_COMMIT=b1db91af5b4d2f3a24466f4632a3e5e1b0829cca
+ARG BAZEL_VERSION=6.5.0
+ENV USE_BAZEL_VERSION=${BAZEL_VERSION}
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      build-essential curl git ca-certificates zip unzip patch python3-dev \
+      libffi-dev gettext freeglut3-dev libsdl2-dev libosmesa6-dev libegl-dev libgl-dev && \
+    apt-get clean && rm -rf /var/lib/apt/lists/* && \
+    pip3 install --no-cache-dir six wheel && \
+    curl -fsSL -o /usr/local/bin/bazel \
+      https://github.com/bazelbuild/bazelisk/releases/latest/download/bazelisk-linux-amd64 && \
+    chmod +x /usr/local/bin/bazel && \
+    git clone https://github.com/google-deepmind/lab.git /lab && cd /lab && git checkout ${LAB_COMMIT}
+COPY patch_lab.py /patch_lab.py
+WORKDIR /lab
+RUN python3 /patch_lab.py && \
+    bazel build -c opt --define graphics=osmesa_or_egl //python/pip_package:build_pip_package && \
+    ./bazel-bin/python/pip_package/build_pip_package /wheels && bazel shutdown
+
+# Stage 2: the environment image.
+FROM tfbase
+# ffmpeg as upstream (videos); EGL, GL and OSMesa for headless MuJoCo and Lab
+# rendering; zip, which the Lab's map compiler calls on every reset.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      ffmpeg zip libegl1 libgl1 libglvnd0 libglew2.1 libosmesa6 && \
+    apt-get clean && rm -rf /var/lib/apt/lists/*
+COPY --from=ghcr.io/astral-sh/uv:0.11.8 /uv /bin/uv
+COPY locks/requirements.lock /locks/requirements.lock
+
+# Load the vendored mujoco 2.1.5
+COPY vendor/mujoco-2.1.5-cp38-cp38-manylinux2014_x86_64.manylinux_2_17_x86_64.whl vendor/SHA256SUMS /tmp/vendor/
+
+# Copy the dmlab from the build container
+COPY --from=labbuild /wheels/deepmind_lab-1.0-py3-none-any.whl /tmp/ 
+
+# --no-deps: the lock is the complete resolution (locks/README.md);
+# --require-hashes makes a changed upstream file fail the build.
+RUN cd /tmp/vendor && sha256sum -c SHA256SUMS && \
+    uv pip install --system --no-cache --no-deps /tmp/vendor/mujoco-2.1.5-*.whl /tmp/deepmind_lab-1.0-py3-none-any.whl && \
+    uv pip install --system --no-cache --no-deps --require-hashes -r /locks/requirements.lock && \
+    rm -rf /tmp/vendor /tmp/*.whl
+
+# Upstream's settings: XLA on, headless EGL rendering for MuJoCo.
+ENV TF_FUNCTION_JIT_COMPILE_DEFAULT=1 XLA_PYTHON_CLIENT_MEM_FRACTION=0.8 MUJOCO_GL=egl
+# Where the run scripts mount the authors' package and the study code.
+ENV PYTHONPATH=/work:/work/embodied/agents:/work/study
+
+# Self-check on CPU: the agent's imports, and a DMLab-30 level steps with the
+# software renderer (the renderer the original wrapper uses).
+RUN python3 -c "import tensorflow as tf, tensorflow_probability as tfp, dm_control, mujoco; \
+print('tf', tf.__version__, 'tfp', tfp.__version__, 'mujoco', mujoco.__version__)" && \
+    python3 -c "import deepmind_lab, numpy as np; \
+lab = deepmind_lab.Lab('contributed/dmlab30/explore_goal_locations_small', ['RGB_INTERLEAVED'], \
+{'width': '64', 'height': '64', 'logLevel': 'WARN'}); lab.reset(seed=1); \
+r = lab.step(np.array([0, 0, 0, 1, 0, 0, 0], np.intc), num_steps=4); \
+print('dmlab ok', lab.observations()['RGB_INTERLEAVED'].shape, r)"
+WORKDIR /work

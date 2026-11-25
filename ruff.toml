@@ -1,0 +1,23 @@
+# Linting for the host-side scripts and the study code.
+# `original-repo/` is the upstream clone and is never touched.
+line-length = 100
+indent-width = 4
+target-version = "py312"
+extend-exclude = ["original-repo", "runs"]
+
+[lint]
+select = ["E", "F", "I", "UP", "B"]
+ignore = ["E731"]  # lambda assignments are used for small local helpers
+
+[lint.isort]
+known-first-party = ["director", "embodied"]
+
+[lint.per-file-ignores]
+# Run inside the TF 2.9 image (Python 3.8): no `zip(strict=)`, closures are
+# called inside their loop iteration, env vars are set before imports.
+"study/**/*.py" = ["B905", "E402", "B023"]
+
+[format]
+# Four-space indent (indent-width above) everywhere outside original-repo/.
+# Single quotes as upstream, so the wrapper reads like the code it patches.
+quote-style = "single"
