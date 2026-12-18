@@ -4,9 +4,11 @@
 
 B1: how sensitive Director is to the goal duration K, the one hyperparameter the paper fixes at 8 and lists as a limitation. B2: whether the manager "learns to choose the most distant goals that the worker is able to achieve", i.e. whether the distance between the state at a goal switch and the chosen goal grows over training.
 
+The analysis in `analysis/` covers B1. It does not use the output of B2's jobs.
+
 ## What is logged
 
-B1 needs nothing beyond the training curves: the runs differ only by `--env_skill_duration K --train_skill_duration K` on `train.sh` (`imag_horizon` stays at its default unless passed), and their `metrics.jsonl` are compared.
+B1 needs nothing beyond the training curves: the runs differ only by `--env_skill_duration K --train_skill_duration K` on `train.sh` (`imag_horizon` stays at its default unless passed), and their `metrics.jsonl` are compared. `analysis/tables.py` reads the score of every training episode from it: the mean score per bin of 100,000 steps, the mean over the last third of training, the first episode with a reward and, for each of the levels 100 to 500, the first bin whose mean score reaches it.
 
 B2 uses two sources. The wrapper's goal logs (`study/wrapper/goal_logging.py`) record skill, decoded goal, feature and switch flag per step of every training episode, so goal distances in the agent's own feature space are available from the start of a run. Because a feature-space distance need not mean a distance in the environment, `rollout_positions.py` rolls kept checkpoints out in DMLab with the agent's position and the maze layout read from the Lab's debug observations, alongside feature, goal and skill per step. The agent sees only the image.
 
@@ -18,7 +20,7 @@ From the rollouts, `rollout_metrics.py` computes per switch interval the distanc
 
 ## Commands
 
-Both steps are in `study/jobs/eval_b.sh`; the output goes to `<run>/evalB/`:
+Both steps are in `study/jobs/eval_b.sh`. The output goes to `<run>/evalB/`:
 
 ```sh
 study/run_local.sh eval_b.sh <run>                         # goal logs -> evalB/goals.csv

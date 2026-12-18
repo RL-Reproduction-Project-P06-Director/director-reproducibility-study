@@ -1,51 +1,39 @@
 # Analysis
 
-The analysis itself is not part of this repository. This page says which files of a run each research question needs, where they are, and how to open them.
+From the run folders to the tables and figures of the report.
 
-## Where the runs are
+## Run it
 
-Every run is one folder, `<name>-<timestamp>/` (root README, "Run folder"). Set `RUNS_ROOT` to the folder that holds them. A run folder can be copied partly: take only the files a question needs.
+The run folders lie in `runs/` at the repository root, or `runs` is a link to the folder that holds them. A run folder is described in the root README ("Run folder").
 
-## Which files for which question
-
-| Question | Files of each run | Size |
-|---|---|---|
-| Training curves; B1, sensitivity to K | `metrics.jsonl`, `args.txt` | MB |
-| RQ1, experiment A: return under each intervention | `evalA/<step>/<intervention>.csv` | KB per checkpoint |
-| RQ1, which goal an episode held or followed | `evalA/<step>/<intervention>-goals.npy` | about 60 MB per checkpoint |
-| B2, goal distances over training | `evalB/goals.csv` | MB |
-| B2, positions in DMLab | `evalB/rollouts.csv`, `evalB/rollouts-intervals.csv`; per step `evalB/rollouts/<step>/ep*.npz` | MB; episodes hundreds of MB |
-| The manager's goals during training | `goal_logs/<step>.npz` | 13 GB per Pin Pad run, 25 GB for Walker and DMLab |
-| Replaying an episode from a checkpoint | `checkpoint-<step>.pkl`, `args.txt` (needs the image and a GPU) | 200 MB each |
-
-Experiment A runs are compared within one checkpoint by episode: episode `e` of every intervention has the same environment seed.
-
-## Opening them
-
-Host-side Python is declared in `pyproject.toml`; `uv sync --group analysis` adds pandas, matplotlib and JupyterLab.
-
-```python
-import json, numpy as np, pandas as pd
-
-run = f'{RUNS_ROOT}/pinpad-three-k8-s1-20261119-120429'
-
-# training curves: one JSON object per log point
-metrics = pd.DataFrame(json.loads(line) for line in open(f'{run}/metrics.jsonl'))
-
-# experiment A: one row per episode (episode, ret, length, first_reward, achievement, switches)
-hold = pd.read_csv(f'{run}/evalA/3310000/hold.csv')
-goals = np.load(f'{run}/evalA/3310000/hold-goals.npy')   # (episodes, switches, 1024)
-
-# experiment B: one row per training episode
-goal_distances = pd.read_csv(f'{run}/evalB/goals.csv')
+```sh
+uv run --group analysis python analysis/tables.py    # runs/ -> results/tables/*.csv
+uv run --group analysis python analysis/figures.py   # results/tables/ -> results/figures/*.pdf
+uv run --group analysis python analysis/printed.py   # results/tables/ -> results/printed/*.csv
 ```
 
-The goal logs have their own reader, `study/goal_logs.py`: `index(run)` lists the logged training episodes, `load(refs, keys)` returns one dict per episode with the arrays named in its docstring.
+Both take a few seconds and need no GPU. Their outputs are not tracked.
 
-```python
-import sys; sys.path.insert(0, 'study')
-import goal_logs
+## What is here
 
-episodes = goal_logs.index(run)                         # one entry per training episode, with its step
-last = goal_logs.load(episodes[-10:], ('goal', 'switch'))
-```
+| File | What it does |
+|---|---|
+| `tables.py` | Every reported number. One function per table, all fixed parameters at the top. |
+| `figures.py` | One function per figure. It reads the tables only. |
+| `printed.py` | One function per table as it is printed in the report. It selects columns, turns rows into columns and rounds. It reads the tables only. |
+
+## Which files of a run are read
+
+A run folder can be copied partly. The analysis needs only these files.
+
+| Files of each run | Read for |
+|---|---|
+| the folder name | task, K and seed |
+| `metrics.jsonl` | the training score |
+| the names of `checkpoint-<step>.pkl` | the steps trained |
+| `evalA/<step>/<intervention>.csv` | the return under control and under each replacement |
+| `evalA/<step>/control-goals.npy`, `hold-goals.npy` | which goal a hold episode held |
+| `first_goal/<step>/hold_map.npz`, Pin Pad Three only | the first goal from every start cell of the map |
+| `shuffle_same_maze/<step>/segments.csv`, DMLab Goals Small only | the return under control and under shuffle with goals from the same maze |
+
+Experiment B's output (`evalB/`) and the goal logs (`goal_logs/`) are not read. `study/goal_logs.py` is the reader of the goal logs.

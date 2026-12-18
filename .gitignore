@@ -6,18 +6,10 @@ __pycache__/
 
 *.log
 
-# Working notes: never tracked.
-briefs/
+# The run folders, or a link to the folder that holds them: never tracked.
+runs
 
-# Kept on disk, part of the report and the pre-registration, not of the code.
-docs/deviations.md
-docs/proposal.md
-
-# The analysis is done outside this repository; only its README is tracked.
-analysis/*
-!analysis/README.md
-
-# Analysis outputs (results/analysis/): never tracked.
+# Outputs of the analysis: never tracked.
 results/*
 !results/README.md
 

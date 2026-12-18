@@ -1,1 +1,1 @@
-Analysis outputs land here (results/analysis/). Evaluation output is in each run folder (README, "Run folder"). Not tracked.
+Outputs of the analysis land here: `tables/` from `analysis/tables.py`, `figures/` from `analysis/figures.py`, `printed/` from `analysis/printed.py`. Evaluation output is in each run folder (README, "Run folder"). Not tracked.
